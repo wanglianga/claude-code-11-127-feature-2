@@ -19,21 +19,21 @@ export default function SamplePanel({ wb }: { wb: Workbench }) {
       <div className="check-card pass">
         <h4>小号预览（高 36px）——检查小孔是否被填死</h4>
         <div style={{ overflowX: 'auto' }}>
-          <SampleLine glyphs={confirmed} text={wb.sampleText} height={36} />
+          <SampleLine glyphs={confirmed} text={wb.sampleText} height={36} kerning={wb.project.kerning} />
         </div>
       </div>
 
       <div className="check-card pass">
         <h4>放大预览（高 160px）——检查边缘与孔洞，折线此时须重新细分</h4>
         <div style={{ overflowX: 'auto' }}>
-          <SampleLine glyphs={confirmed} text={wb.sampleText} height={160} />
+          <SampleLine glyphs={confirmed} text={wb.sampleText} height={160} kerning={wb.project.kerning} />
         </div>
       </div>
 
       <div style={{ color: 'var(--muted)', fontSize: 11, lineHeight: 1.7 }}>
-        排版规则：每个字形占用自身 advance 宽度，相邻字不按图形包围盒紧拼；
-        负边距下笔画会伸出推进框并与邻字交叠。当前显示的是“已确认版本”，
-        草稿需点击顶部“确认版本”后才会反映到样句。
+        排版规则：每个字形占用自身 advance 宽度，相邻字偶距加在前字字宽之后、后字原点之前；
+        负字偶距下笔画会与邻字交叠（真实碰撞请在「字偶距」标签按锁定高度带检查）。
+        当前显示的是“已确认版本”，草稿需点击顶部“确认版本”后才会反映到样句。
       </div>
     </div>
   );

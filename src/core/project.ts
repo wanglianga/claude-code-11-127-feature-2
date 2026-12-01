@@ -10,13 +10,32 @@
 
 import type { Glyph } from './geometry';
 import { cloneGlyph } from './model';
-import { builtinGlyphs } from './samples';
+import { builtinGlyphs, builtinKerning } from './samples';
+import type { KerningData } from './kerning';
+import { emptyKerning } from './kerning';
+
+/** 已发布样句快照：冻结发布时的字形与字偶距，重开后推进量可解释、可复现 */
+export interface FrozenSample {
+  id: string;
+  text: string;
+  /** 冻结时的字形（深拷贝） */
+  glyphs: Glyph[];
+  /** 冻结时的字偶距（深拷贝） */
+  kerning: KerningData;
+  createdAt: number;
+  /** 冻结时计算出的每行推进量（设计单位），重开后可直接对照 */
+  lineProgress: number[];
+}
 
 export interface Project {
   id: string;
   name: string;
   /** 已确认字形（样句、导出、持久化以它为准） */
   glyphs: Glyph[];
+  /** 字偶距：左右边类、类值与单对例外 */
+  kerning: KerningData;
+  /** 已发布（冻结）样句，不改随字形/字偶距变化 */
+  frozenSamples: FrozenSample[];
   /** 工程文件版本号（文件格式演进用） */
   formatVersion: number;
   updatedAt: number;
@@ -31,16 +50,29 @@ export interface DraftState {
   dirty: boolean;
 }
 
-export const FORMAT_VERSION = 1;
+export const FORMAT_VERSION = 2;
 export const HISTORY_LIMIT = 100;
 
 export function createProject(name = '未命名工程'): Project {
+  const glyphs = builtinGlyphs();
   return {
     id: `proj_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e6).toString(36)}`,
     name,
-    glyphs: builtinGlyphs(),
+    glyphs,
+    kerning: builtinKerning(glyphs),
+    frozenSamples: [],
     formatVersion: FORMAT_VERSION,
     updatedAt: Date.now(),
+  };
+}
+
+/** 兼容旧工程：补齐缺失的 kerning / frozenSamples 字段 */
+export function normalizeProject(p: Project): Project {
+  return {
+    ...p,
+    kerning: p.kerning ?? emptyKerning(),
+    frozenSamples: p.frozenSamples ?? [],
+    formatVersion: p.formatVersion ?? 1,
   };
 }
 

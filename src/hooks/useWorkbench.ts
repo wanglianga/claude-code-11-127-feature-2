@@ -16,13 +16,28 @@ import {
   revertDraft,
   undo as undoDraft,
   type DraftState,
+  type FrozenSample,
   type Project,
 } from '../core/project';
 import * as storage from '../core/storage';
 import { downloadText } from '../core/svg';
+import type { KerningData } from '../core/kerning';
+import { affectedPairs, cloneKerning, type PairDelta } from '../core/kerning';
+import { layoutText } from '../core/layout';
+import { NOTDEF_NAME } from '../core/samples';
 
 export type Strategy = 'direct' | 'flat';
 export type DisplayMode = 'vector' | 'flat' | 'mask';
+
+export interface KerningHistoryEntry {
+  /** 修改前的字偶距快照（用于撤销类改动） */
+  before: KerningData;
+  /** 修改后的字偶距快照 */
+  after: KerningData;
+  /** 受影响字对（有效值发生变化的字对） */
+  affected: PairDelta[];
+  label: string;
+}
 
 export interface Workbench {
   ready: boolean;
@@ -36,6 +51,8 @@ export interface Workbench {
   rasterScale: number;
   saveState: 'idle' | 'saving' | 'saved' | 'error';
   toast: string | null;
+  /** 字偶距撤销栈（类改动可撤销，记录受影响字对） */
+  kerningHistory: KerningHistoryEntry[];
   setZoom: (z: number) => void;
   setStrategy: (s: Strategy) => void;
   setDisplayMode: (m: DisplayMode) => void;
@@ -57,6 +74,14 @@ export interface Workbench {
   exportProject: () => void;
   importProject: (file: File) => void;
   showToast: (msg: string) => void;
+  /** 字偶距：应用一次改动并记录受影响字对，支持撤销 */
+  applyKerning: (next: KerningData, label: string) => PairDelta[];
+  /** 撤销最近一次字偶距改动 */
+  undoKerning: () => void;
+  /** 冻结当前样句（发布） */
+  freezeSample: (text: string) => FrozenSample | null;
+  /** 删除冻结样句 */
+  deleteFrozenSample: (id: string) => void;
 }
 
 export function useWorkbench(): Workbench {
@@ -67,10 +92,11 @@ export function useWorkbench(): Workbench {
   const [zoom, setZoom] = useState(1);
   const [strategy, setStrategy] = useState<Strategy>('direct');
   const [displayMode, setDisplayMode] = useState<DisplayMode>('vector');
-  const [sampleText, setSampleText] = useState('O■◇8O');
+  const [sampleText, setSampleText] = useState('AVAVA\nATΛ□');
   const [rasterScale, setRasterScale] = useState(1);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [toast, setToast] = useState<string | null>(null);
+  const [kerningHistory, setKerningHistory] = useState<KerningHistoryEntry[]>([]);
   const interactionBase = useRef<Glyph | null>(null);
   const saveTimer = useRef<number | undefined>(undefined);
 
@@ -234,6 +260,58 @@ export function useWorkbench(): Workbench {
     [showToast],
   );
 
+  /** 应用字偶距改动：快照前后、记录受影响字对，可撤销 */
+  const applyKerning = useCallback(
+    (next: KerningData, label: string): PairDelta[] => {
+      const before = project.kerning;
+      const glyphIds = project.glyphs.map((g) => g.id);
+      const affected = affectedPairs(before, next, glyphIds);
+      setProject((p) => ({ ...p, kerning: next, updatedAt: Date.now() }));
+      setKerningHistory((h) => [...h, { before: cloneKerning(before), after: cloneKerning(next), affected, label }].slice(-100));
+      return affected;
+    },
+    [project],
+  );
+
+  const undoKerning = useCallback(() => {
+    setKerningHistory((h) => {
+      if (h.length === 0) return h;
+      const last = h[h.length - 1]!;
+      setProject((p) => ({ ...p, kerning: cloneKerning(last.before), updatedAt: Date.now() }));
+      showToast(`已撤销字偶距改动：${last.label}`);
+      return h.slice(0, -1);
+    });
+  }, [showToast]);
+
+  const freezeSample = useCallback(
+    (text: string): FrozenSample | null => {
+      const glyphs = project.glyphs.map((g) => structuredClone(g));
+      const kerning = cloneKerning(project.kerning);
+      const notdef = glyphs.find((g) => g.name === NOTDEF_NAME) ?? null;
+      const layout = layoutText(text, glyphs, { kerning, notdef });
+      if (layout.lines.every((l) => l.glyphs.length === 0)) {
+        showToast('样句没有可排版的字形，未冻结');
+        return null;
+      }
+      const frozen: FrozenSample = {
+        id: `frz_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e6).toString(36)}`,
+        text,
+        glyphs,
+        kerning,
+        createdAt: Date.now(),
+        lineProgress: layout.lines.map((l) => l.finishX),
+      };
+      setProject((p) => ({ ...p, frozenSamples: [...p.frozenSamples, frozen], updatedAt: Date.now() }));
+      showToast(`已冻结样句（${layout.lines.length} 行，推进 ${layout.lines.map((l) => l.finishX.toFixed(0)).join(' / ')}）`);
+      return frozen;
+    },
+    [project, showToast],
+  );
+
+  const deleteFrozenSample = useCallback((id: string) => {
+    setProject((p) => ({ ...p, frozenSamples: p.frozenSamples.filter((f) => f.id !== id), updatedAt: Date.now() }));
+  }, []);
+
   return useMemo(
     () => ({
       ready,
@@ -247,6 +325,7 @@ export function useWorkbench(): Workbench {
       rasterScale,
       saveState,
       toast,
+      kerningHistory,
       setZoom,
       setStrategy,
       setDisplayMode,
@@ -266,6 +345,10 @@ export function useWorkbench(): Workbench {
       exportProject,
       importProject,
       showToast,
+      applyKerning,
+      undoKerning,
+      freezeSample,
+      deleteFrozenSample,
     }),
     [
       ready,
@@ -279,6 +362,7 @@ export function useWorkbench(): Workbench {
       rasterScale,
       saveState,
       toast,
+      kerningHistory,
       selectGlyph,
       beginInteraction,
       applyInteraction,
@@ -293,6 +377,10 @@ export function useWorkbench(): Workbench {
       exportProject,
       importProject,
       showToast,
+      applyKerning,
+      undoKerning,
+      freezeSample,
+      deleteFrozenSample,
     ],
   );
 }

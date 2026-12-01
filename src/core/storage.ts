@@ -7,6 +7,7 @@
  */
 
 import type { Project } from './project';
+import { normalizeProject } from './project';
 
 const DB_NAME = 'glyph-workbench';
 const DB_VERSION = 1;
@@ -48,11 +49,13 @@ export async function saveProject(project: Project): Promise<void> {
 }
 
 export async function loadAllProjects(): Promise<Project[]> {
-  return tx('readonly', (s) => s.getAll() as IDBRequest<Project[]>);
+  const all = await tx<Project[]>('readonly', (s) => s.getAll() as IDBRequest<Project[]>);
+  return all.map(normalizeProject);
 }
 
 export async function loadProject(id: string): Promise<Project | undefined> {
-  return tx('readonly', (s) => s.get(id) as IDBRequest<Project | undefined>);
+  const p = await tx<Project | undefined>('readonly', (s) => s.get(id) as IDBRequest<Project | undefined>);
+  return p ? normalizeProject(p) : undefined;
 }
 
 export async function deleteProject(id: string): Promise<void> {
@@ -74,6 +77,8 @@ export function projectFromJson(text: string): Project {
     id: data.id,
     name: data.name ?? '导入的工程',
     glyphs: data.glyphs,
+    kerning: data.kerning ?? { rightClasses: [], leftClasses: [], classValues: [], exceptions: [] },
+    frozenSamples: data.frozenSamples ?? [],
     formatVersion: data.formatVersion ?? 1,
     updatedAt: data.updatedAt ?? Date.now(),
   };

@@ -11,12 +11,14 @@ import MetricsPanel from './components/MetricsPanel';
 import SamplePanel from './components/SamplePanel';
 import CheckPanel from './components/CheckPanel';
 import ExportPanel from './components/ExportPanel';
+import KerningPanel from './components/KerningPanel';
 import * as model from './core/model';
 
-type Tab = 'metrics' | 'sample' | 'check' | 'export';
+type Tab = 'metrics' | 'kerning' | 'sample' | 'check' | 'export';
 
 const TABS: { key: Tab; label: string }[] = [
   { key: 'metrics', label: '度量/轮廓' },
+  { key: 'kerning', label: '字偶距' },
   { key: 'sample', label: '样句' },
   { key: 'check', label: '自检' },
   { key: 'export', label: '导出' },
@@ -156,6 +158,7 @@ export default function App() {
           </div>
           <div className="tab-panel">
             {tab === 'metrics' && <MetricsPanel wb={wb} />}
+            {tab === 'kerning' && <KerningPanel wb={wb} />}
             {tab === 'sample' && <SamplePanel wb={wb} />}
             {tab === 'check' && <CheckPanel wb={wb} />}
             {tab === 'export' && <ExportPanel wb={wb} />}

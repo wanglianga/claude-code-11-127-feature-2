@@ -12,38 +12,42 @@ import type { Glyph } from '../core/geometry';
 import { glyphBounds } from '../core/geometry';
 import { glyphPathData } from '../core/svg';
 import { svgMatrix } from '../core/transform';
+import { layoutText } from '../core/layout';
+import type { KerningData } from '../core/kerning';
 
 export default function SampleLine({
   glyphs,
   text,
   height,
+  kerning,
 }: {
   glyphs: Glyph[];
   text: string;
   height: number;
+  /** 字偶距；给出后按“字宽 + 字偶距”推进，缺字替换为 notdef */
+  kerning?: KerningData;
 }) {
   const { width, paths, minY, maxY } = useMemo(() => {
-    const byName = new Map(glyphs.map((g) => [g.name, g]));
-    const chosen = [...text].map((ch) => byName.get(ch)).filter((g): g is Glyph => Boolean(g));
-    let pen = 0;
+    // 单行预览：取排版结果的第一行（按字宽+字偶距推进；含 notdef 替换）
+    const notdef = glyphs.find((g) => g.name === '□') ?? null;
+    const layout = layoutText(text, glyphs, { kerning, notdef });
+    const line = layout.lines[0];
     let lo = Infinity;
     let hi = -Infinity;
-    const laid = chosen.map((g) => {
-      const x = pen;
-      pen += g.advance;
-      const b = glyphBounds(g);
+    const laid = (line?.glyphs ?? []).map((lg) => {
+      const b = glyphBounds(lg.glyph);
       if (b) {
         lo = Math.min(lo, b.minY);
         hi = Math.max(hi, b.maxY);
       }
-      return { g, x };
+      return { g: lg.glyph, x: lg.originX, missing: lg.wasMissing };
     });
     if (!isFinite(lo)) {
       lo = 0;
       hi = 1000;
     }
-    return { width: pen, paths: laid, minY: lo, maxY: hi };
-  }, [glyphs, text]);
+    return { width: line?.finishX ?? 0, paths: laid, minY: lo, maxY: hi };
+  }, [glyphs, text, kerning]);
 
   const pad = 6;
   const scale = (height - pad * 2) / Math.max(1, maxY - minY);
@@ -53,9 +57,9 @@ export default function SampleLine({
   return (
     <svg width={w} height={height} viewBox={`0 0 ${w} ${height}`} style={{ background: '#0b1220', borderRadius: 4 }}>
       <g transform={svgMatrix({ scale, originX: pad, originY })}>
-        {paths.map(({ g, x }, i) => (
+        {paths.map(({ g, x, missing }, i) => (
           <g key={`${g.id}-${i}`} transform={`translate(${x} 0)`}>
-            <path d={glyphPathData(g)} fill="#e2e8f0" fillRule="nonzero" />
+            <path d={glyphPathData(g)} fill={missing ? '#fca5a5' : '#e2e8f0'} fillRule="nonzero" />
           </g>
         ))}
       </g>

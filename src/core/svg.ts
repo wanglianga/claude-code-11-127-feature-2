@@ -10,6 +10,7 @@
 import type { Glyph } from './geometry';
 import { svgMatrix, type ViewTransform } from './transform';
 import { glyphBounds } from './geometry';
+import type { LaidLine } from './layout';
 
 function fmt(n: number): string {
   // 限制小数位，避免导出文件膨胀
@@ -110,8 +111,56 @@ ${bodies}
 `;
 }
 
-/** 触发浏览器下载 */
-export function downloadText(filename: string, content: string, mime = 'text/plain'): void {
+/**
+ * 把含字偶距的排版结果导出为 SVG（真实 Q 曲线）。
+ * 每个字形按其在行内的 originX 平移；行按行高堆叠（y 向下）。
+ */
+export function exportLaidLinesSvg(lines: LaidLine[], opts: SvgExportOptions & { lineHeight?: number } = {}): string {
+  const scale = opts.scale ?? 1;
+  const padding = opts.padding ?? 24;
+  const lineHeight = opts.lineHeight ?? 1000;
+
+  let totalAdvance = 0;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const line of lines) {
+    totalAdvance = Math.max(totalAdvance, line.finishX);
+    for (const lg of line.glyphs) {
+      const b = glyphBounds(lg.glyph);
+      if (b) {
+        minY = Math.min(minY, b.minY);
+        maxY = Math.max(maxY, b.maxY);
+      }
+    }
+  }
+  if (!isFinite(minY)) {
+    minY = 0;
+    maxY = 1000;
+  }
+  const rows = Math.max(1, lines.length);
+  const width = Math.ceil(totalAdvance * scale + padding * 2);
+  const height = Math.ceil((maxY - minY) * scale * rows + lineHeight * scale * (rows - 1) + padding * 2);
+  const originY = padding + maxY * scale;
+
+  const bodies = lines
+    .flatMap((line, row) =>
+      line.glyphs.map((lg) => {
+        // 设计空间行向下堆叠：每多一行，设计 y 下移 lineHeight
+        const dy = row * lineHeight;
+        return `    <g transform="translate(${fmt(lg.originX * scale)} ${fmt(-dy * scale)})">\n      <path d="${glyphPathData(lg.glyph)}" fill="${lg.wasMissing ? '#b91c1c' : opts.fill ?? '#111111'}" fill-rule="nonzero"/>\n    </g>`;
+      }),
+    )
+    .join('\n');
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+  <g transform="matrix(${scale} 0 0 ${-scale} ${padding} ${originY})">
+${bodies}
+  </g>
+</svg>
+`;
+}
+
+/** 触发浏览器下载 */export function downloadText(filename: string, content: string, mime = 'text/plain'): void {
   const blob = new Blob([content], { type: `${mime};charset=utf-8` });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
